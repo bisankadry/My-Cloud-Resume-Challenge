@@ -1,0 +1,21 @@
+# Terraform working directory
+.terraform/
+
+# Terraform state files
+*.tfstate
+*.tfstate.*
+
+# Terraform crash logs
+crash.log
+crash.*.log
+
+# Terraform plan files
+*.tfplan
+tfplan
+
+# Lambda deployment packages
+lambda.zip
+
+# Environment variables and secrets
+.env
+.env.*

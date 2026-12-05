@@ -5,12 +5,6 @@ variable "aws_region" {
   default     = "us-east-1"
 }
 
-variable "project_name" {
-  description = "Name used to identify contact form resources"
-  type        = string
-  default     = "resume-contact-form"
-}
-
 variable "website_origin" {
   description = "Exact HTTPS origin of the deployed resume website"
   type        = string
@@ -31,12 +25,6 @@ variable "ses_recipient_email" {
   description = "Email address receiving contact form submissions"
   type        = string
   default     = "beeso1999@gmail.com"
-}
-
-variable "ses_identity_name" {
-  description = "The verified SES domain identity, without https://"
-  type        = string
-  default     = "bisankadry.link"
 }
 
 variable "lambda_runtime" {
