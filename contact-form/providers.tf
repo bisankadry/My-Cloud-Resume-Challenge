@@ -14,10 +14,10 @@ provider "aws" {
   profile = "default"
   region  = var.aws_region
 
-  allowed_account_ids = ["152849158622"]
+  allowed_account_ids = [var.aws_account_id]
 
   assume_role {
-    role_arn     = "arn:aws:iam::152849158622:role/TerraformExecutionRole"
+    role_arn     = "arn:aws:iam::${var.aws_account_id}:role/TerraformExecutionRole"
     session_name = "TerraformContactFormDeployment"
   }
 }

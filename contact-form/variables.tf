@@ -38,3 +38,8 @@ variable "log_retention_days" {
   type        = number
   default     = 14
 }
+
+variable "aws_account_id" {
+  description = "AWS account ID used for deployment"
+  type        = string
+}
