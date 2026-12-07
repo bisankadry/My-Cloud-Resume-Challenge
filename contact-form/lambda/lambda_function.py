@@ -3,7 +3,8 @@ import json
 import os
 import re
 import logging
-import boto3
+import textwrap
+import boto3 # type: ignore -- included in Lambda's Python runtime
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -65,7 +66,7 @@ def lambda_handler(event, context):
             })
 
         # Construct the notification email
-        email_body = f"""
+        email_body = textwrap.dedent(f"""\
             New contact form submission
 
             Name: {name}
@@ -74,7 +75,7 @@ def lambda_handler(event, context):
 
             Message:
             {message}
-            """
+        """)
 
         # Send email using Amazon SES
         ses.send_email(
