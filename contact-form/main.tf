@@ -50,7 +50,7 @@ resource "aws_iam_role_policy" "lambda_execution" {
             Action = [
             "ses:SendEmail"
             ]
-            Resource = "arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/bisankadry.link"
+            Resource = "arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/*"
 
             Condition = {
             StringEquals = {
