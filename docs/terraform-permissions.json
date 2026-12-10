@@ -13,7 +13,9 @@
         "lambda:UpdateFunctionConfiguration",
         "lambda:AddPermission",
         "lambda:RemovePermission",
-        "lambda:GetPolicy"
+        "lambda:GetPolicy",
+        "lambda:ListVersionsByFunction",
+        "lambda:GetFunctionCodeSigningConfig"
       ],
       "Resource": "arn:aws:lambda:us-east-1:MY_ACCOUNT_ID:function:tf-resume-contact-*"
     },
@@ -43,7 +45,9 @@
         "iam:PutRolePolicy",
         "iam:DeleteRolePolicy",
         "iam:GetRolePolicy",
-        "iam:ListRolePolicies"
+        "iam:ListRolePolicies",
+        "iam:ListAttachedRolePolicies",
+        "iam:ListInstanceProfilesForRole"
       ],
       "Resource": "arn:aws:iam::MY_ACCOUNT_ID:role/tf-resume-contact-*"
     },
@@ -65,7 +69,8 @@
         "logs:CreateLogGroup",
         "logs:DeleteLogGroup",
         "logs:PutRetentionPolicy",
-        "logs:DeleteRetentionPolicy"
+        "logs:DeleteRetentionPolicy",
+        "logs:ListTagsForResource"
       ],
       "Resource": "arn:aws:logs:us-east-1:MY_ACCOUNT_ID:log-group:/aws/lambda/tf-resume-contact-*"
     },

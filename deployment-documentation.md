@@ -298,7 +298,7 @@ After we deploy the resources with terraform and we get the API Gateway endpoint
 Now we have everything pieced together:
 1. We've created Terraform's execution role through the console, providing it with access to resources containing the "tf-resume-contact-" prefix.
 2. We downloaded the AWS provider and defined for terraform the role to assume in our account and the chosen region.
-3. We've created our resources (all names including the "tf-resume-contact-" prefix) with implicit dependencies for terraform to infer the creation order in addition to an explicit dependency where necessary.
+3. We've created our resources (all names including the "tf-resume-contact-" prefix) with implicit dependencies through references, for terraform to infer the creation order, in addition to an explicit dependency where necessary.
 4. We've created the python deployment package and placed it in our /lambda directory, aligning the ZIP structure with the handler configuration and the path set for filename in the Lambda function.
 5. We've added the form to the frontend html file, and created a javascript file that connects it to our API gateway. We ensured our javascript code handles the frontend requests in a way that matches the CORS settings we've set for the API, and the fields match the ones our python expects.
 6. We ensured resources will be able to communicate as needed through setting the correct resource-based and identity-based permissions policies.
@@ -313,22 +313,263 @@ Then, I ran the terraform plan command to look at the expected deployment before
 <img src="docs/screenshots/tf-plan.png" />
 <img src="docs/screenshots/tf-plan2.png" />
 
-Terraform successfully accessed my account ID and presented all 9 resources it is expected to create.
+Terraform successfully accessed my account ID and presented all 9 resources it is expected to create in the following order:
+API Gateway, Integration, Route, Stage, Log group, IAM role, permissions policy, Lambda function, resource-based InvokeFunction permission.
+
+Therefore we can go ahead and run terraform apply.
+
+### Terraform apply
+
+First deployment attempt:
+Errors mention the following missing permissions on the TerraformExecutionRole:
+iam:ListAttachedRolePolicies for the lambda execution role
+logs:ListTagsForResource for the CloudWatch log group
+
+<img src="docs/screenshots/first-deploy-attempt-errors.png" />
+
+Although my Terraform configuration creates an **inline** policy for the Lambda execution role, it seems that when the AWS provider reads the role, it also checks whether any **managed** policies are attached. No security concern in adding this read-only permission, therefore we will add it to our permission policy through the console.
+
+Similarly, it seems that when the AWS provider reads resource metadata when refreshing its representation of the resource, it also need to read its tags. We will also be adding this read-only permission to resolve the error on our next deployment attempt.
+
+Navigating to the TerraformExecutionRole through the IAM console, I clicked on the TerraformContactFormDeploymentPolicy under the "Permissions policies" section:
+
+<img src="docs/screenshots/perm-policy-edit.png" />
+
+In the block with the "ManageLambdaExecutionRole" Sid I added "iam:ListAttachedRolePolicies" under "Action", and in the block with the "ManageContactFormLogGroup" Sid, I added "logs:ListTagsForResource" under "Action":
+
+<img src="docs/screenshots/listattachedrolepolicies.png" />
+<img src="docs/screenshots/listtagsforresource.png" />
+
+Then I clicked on Next, and Save changes.
+
+Now that we handled the errors for our next deployment, we want to check how far the deployment got before these errors were encountered and which resources were already deployed and which weren't, before we proceed to run terraform apply again. 
+
+<img src="docs/screenshots/state-list1.png" />
+
+If AWS successfully creates a resource but Terraform encounters an error before it can record that resource in its state file, we could end up with a resource in AWS that Terraform doesn't know it owns. Therefore, the tfstate lists 4 resources it recognizes, but for each of the remaining 5 resources, we want to check if they were created in AWS withour Terraform recognizing it, in order to avoid duplicate resources once we apply the terraform deployment again.
+
+First, to check the API Gateway resources, let's retrieve its id:
+
+<img src="docs/screenshots/api-id.png" />
+
+I set it as an env var and checked its routes and integrations (which aren't in the tfstate):
+
+<img src="docs/screenshots/apigw-resources-check.png" />
+
+These results match the tfstate file and show no routes or integrations were created.
+
+Checking if our Lambda function itself exists, we get no output. Again successfuly matching our terraform state.
+
+<img src="docs/screenshots/lambda-func-check.png" />
+
+Lastly, tf state recognizes the Lambda execution role, but let's check for any inline policies attached to it that Terraform might've missed:
+
+<img src="docs/screenshots/lambda-exec-role-policy-check.png" />
+
+No policies were created, meaning our tfstate matches our AWS infrastructure perfectly.
+
+Now that we've confirmed that the 5 resources missing from state were not found in AWS, we'll run terraform plan again. We can see that in addition to creating the remaining 5 resources, Terraform wants to destroy and then recreate the 2 resources it encountered errors with before:
+
+<img src="docs/screenshots/replaced-resources-plan.png" />
+
+Making the plan:
+
+<img src="docs/screenshots/plan-after-errors1.png" />
+
+There is no harm in recreating these 2 resources although it isn't necessary, so we'll leave the plan as is and run the apply command again.
+
+We can see that Terraform successfully destroyed and recreated the CloudWatch log group. However, after encountering another error trying to destroy the lambda execution role, I added the required role to Terraform's role's permissions policy through the console again:
+
+<img src="docs/screenshots/error2.png" />
+
+<img src="docs/screenshots/modify-permissions2.png" />
+
+Running the plan command we see the expected output:
+
+<img src="docs/screenshots/plan-after-errors2.png" />
+
+Therefore, we run apply once again. This time the lambda execution role is successfully destroyed and recreated as well. However, Terraform encounters another permission error trying to create the Lambda function resource:
+
+<img src="docs/screenshots/error3.png" />
+
+This time, the missing permission is "lambda:ListVersionsByFunction", so we add it to the permissions policy of Terraform's execution role as we did with the previous errors:
+
+<img src="docs/screenshots/add-permission3.png" />
+
+However, running the terraform plan command we see the need for an additional permission - "lambda:GetFunctionCodeSigningConfig", which we add as well:
+
+<img src="docs/screenshots/plan3.png" />
+
+<img src="docs/screenshots/add-permission4.png" />
+
+Checking terraform's state list:
+
+<img src="docs/screenshots/tf-state-list2.png" />
+
+We can see 6/9 resources are recognized. Before we apply again we ensure that the missing route resource and integration resource are actually not present in aws:
+
+<img src="docs/screenshots/check-resources.png" />
+
+And verify the plan command's output is as expected:
+
+<img src="docs/screenshots/plan4.png" />
+
+This output aligns with creating the 3 remaining resources (route, integration and resource-based InvokeFunction permission for the APIGW), and destroying the lambda function Terraform previously encountered errors with and then recreating it.
+
+Running Terraform apply one more time, our deployment is finally complete and we get the API endpoint as an output:
+
+<img src="docs/screenshots/apply-complete.png" />
+
+### Finishing touches and manual testing
+
+Now that these deployment iterations allowed us to refine Terraform's permissions policy and successfully create our serverless backend infrastructure, we want to add the API's endpoint to our javascript file and upload the file to our S3 bucket.
+
+<img src="docs/screenshots/javascript-api-endpoint.png" />
+
+<img src="docs/screenshots/javascript-api-endpoint-updated.png" />
+
+Once the endpoint has been updated, we navigate to our S3 bucket through the management console, and make sure to not only upload our script.js file, but also our updated index.html that includes the form addition and the script reference.
+
+Currently our bucket includes the html, css and icon files:
+
+<img src="docs/screenshots/current-bucket.png" />
+
+We click on "Upload" -> "Add files", and after selecting our js and html files, click on "Upload" again:
+
+<img src="docs/screenshots/files-upload-to-bucket.png" />
+
+As our CloudFront distribution is using the CachingOptimized managed policy which has the TTL value at 24 hours, our updates of the bucket aren't showing on our website yet. In the html file, I added the form at the end of the page before the footer, but the website still doesn't display it:
+
+<img src="docs/screenshots/before-invalidation.png" />
+
+To test the functionality of our contact form without waiting for the cache to expire, we can utilize the first free 1,000 invalidation paths per month per account.
+
+Navigating to our CloudFront distribution under the Invalidations tab, we click on "Create invalidation". Keeping the "Selection method" set at "By paths", we will use a wildcard to invalidate all files under our bucket, then click on "Create invalidation":
+
+<img src="docs/screenshots/cf-invalidation.png" />
+
+Once the status of the invalidation is completed, we can navigate to our website, do a hard refresh and see the new contact form added:
+
+<img src="docs/screenshots/after-invalidation.png" />
+
+After filling out all 4 fields of the form and clicking on "Send message" to test it, unfortunately our feedback messgae displays an error, and checking my email I indeed didn't receive the message:
+
+<img src="docs/screenshots/form-error.png" />
+
+To trace back the issue we'll inspect our CW logs by navigating to the CloudWatch console, then to "Log Management" from the left side panel, and choosing the log group created for our function. Looking at the logs and expanding the log event with the error we can see the following:
+
+<img src="docs/screenshots/cw-logs-error.png" />
+
+This error tells us that the Lambda's execution role policy doesn't grant it with sending permissions on my personal email. After verifying that all occurances of the sender email correctly represent the domain identity which we intend to send our email from, and not trying to send from my personal email by accident, I did some investigations trying to understand why this error happens when no sending action is needed to be performed from my personal email.
+
+After inspecting AWS documentation, it seems that in addition to the need for both the sender and recipiet emails to be verified identities when SES is in sandbox (which we've already accomplished before using terraform); when the Lambda function calls SendEmail, AWS checks if the execution role is authorized to use the From identity AND each verified To/CC/BCC identity in that region.
+
+Since our StringEquals condition in the permissions policy attached to the lamda execution role already locks down who the Lambda can send from, broadening the Resource value using a wildcard as such: 
+```bash
+arn:aws:ses:use-east-1:MY_ACCOUNT_ID:identity/*
+```
+instead of using only the specific sender identity arn, still keeps our sender restriction intact while allowing any verified sandbox recipient.
+
+Therefore in our main.tf file which created the lambda role's permission policy, we changed this line:
+```bash
+Resource = "arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/bisankadry.link"
+```
+
+To this:
+```bash
+Resource = "arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/*"
+```
+
+Then, we run terraform plan to ensure that only this permissions policy is planned to be updated:
+
+<img src="docs/screenshots/lambda-exec-role-update.png" />
+
+And now we can run terraform apply to perform the change:
+
+<img src="docs/screenshots/update-lambda-role.png" />
+
+Now, attempting once again to fill out our form on the website and clicking on "Send message" we receive a success message in our feedback box:
+
+<img src="docs/screenshots/success-message.png" />
+
+And checking my personal inbox I can indeed see the email, sent from the correct address:
+
+<img src="docs/screenshots/form-submission-email-inbox.png" />
+
+<img src="docs/screenshots/inbox-email.png" />
+
+Additionally, clicking on the Reply button automatically populates the email of the website visitor who filled the form, as we've defined in our ses.send_email function:
+
+<img src="docs/screenshots/replyto.png" />
+
+Now, and since I'm already using a github repository with git as source control, I want to use Github Action workflows to create a CI/CD pipeline. But before we do that, I want to add some python tests that we can later add to a Github Actions workflow.
+
+### Adding Automated Testing
+
+I will use Python's tools and libraries to create automated unit tests for our lambda function. We will cover:
+- A valid form submission returns HTTP 200 and calls SES, uses contact@bisankadry.link as the sender, my personal email as the recipient and the visitor's email as the reply-to address.
+- An empty field returns HTTP 400 and doesn't call SES.
+- Although we also set max length limits and email format checks in our frontend before calling lambda, we'll still test that a field exceeding its size limit or an invalid email address return HTTP 400 and doesn't call SES.
+- An invalid JSON returns HTTP 400 and SES isn't called.
+- An SES exception returns HTTP 500.
+
+We'll use Python's unittest.mock library to simulate the SES client so no actual emails are sent during tests.
+
+First I will install the boto3 aws library and the pytest framework. Since these will also be required for Github Actions to run the tests, I want to ensure these dependencies are available for reference in our repository, in addition to installing them locally. Therefore, I've created the test-requirements.txt file and added it to our tests directory under the lambda directory, then through powershell we install the dependencies locally from our contact-form directory:
+
+```bash
+pip install -r .\lambda\tests\test-requirements.txt
+```
+
+Now, there are a few important configurations we want to set for our tests: 
+
+1. Add the Lambda directory to the import path.
+
+2. Because our Lambda function reads the sender address, recipient address and region environment variables at import time, we'll set these environment variables before importing the Lambda module locally to prevent errors with those variables missing.
+
+3. We want to prevent Lambda from creating a real SES client for tests, and use a fresh mock each test instead of an AWS client.
+
+I created the conftest.py file to include the above shared test setup logic. Then, I moved on to creating the actual tests file covering the scenarios we discussed. I created 6 functions as follows:
+
+1. A valid form submission - 1 test.
+2. A missing field - 4 tests - one for each field.
+3. Invalid email format - 4 tests - different invalid formats.
+4. Field exceeding maximum size - 4 tests - one for each field.
+5. Invalid JSON format - 1 test.
+6. SES exception - 1 test.
+
+For a total of 15 test cases.
+
+Now let's run these tests locally before pushing them to Github and then incorporating them into a Github Actions workflow:
+
+<img src="docs/screenshots/python-tests.png" />
+
+### Create a CI/CD pipeline
+
+For this part, we want to start with CI workflows first, then move on to CD which will require an execution role for Github Actions to deploy changes onto our AWS environment.
 
 
 
+<img src="docs/screenshots/" />
+<img src="docs/screenshots/" />
+<img src="docs/screenshots/" />
+<img src="docs/screenshots/" />
+<img src="docs/screenshots/" />
+<img src="docs/screenshots/" />
+<img src="docs/screenshots/" />
+<img src="docs/screenshots/" />
+<img src="docs/screenshots/" />
+<img src="docs/screenshots/" />
+<img src="docs/screenshots/" />
+<img src="docs/screenshots/" />
+<img src="docs/screenshots/" />
+<img src="docs/screenshots/" />
+<img src="docs/screenshots/" />
+<img src="docs/screenshots/" />
+<img src="docs/screenshots/" />
 
-<img src="docs/screenshots/" />
-<img src="docs/screenshots/" />
-<img src="docs/screenshots/" />
-<img src="docs/screenshots/" />
-<img src="docs/screenshots/" />
-<img src="docs/screenshots/" />
-<img src="docs/screenshots/" />
-<img src="docs/screenshots/" />
 
-
-
+____________________________________________________________________________________________________
 
 Security concerns I want to address later:
 

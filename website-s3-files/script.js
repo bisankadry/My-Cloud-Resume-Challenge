@@ -1,7 +1,7 @@
 
 // API Gateway endpoint
-// We will replace this with the actual URL after deploying the Terraform configuration.
-const API_URL = "https://MY_API_ID.execute-api.us-east-1.amazonaws.com/contact";
+// We will replace this with the actual URL after deploying the Terraform configuration - Done.
+const API_URL = "https://8wfdybp8k2.execute-api.us-east-1.amazonaws.com/contact";
 
 // Contact form elements
 const contactForm = document.getElementById("contact-form");
