@@ -7,20 +7,20 @@ data "aws_caller_identity" "current" {}
 # --------------------------------------------------
 
 resource "aws_iam_role" "lambda_execution" {
-    name = "${local.prefix}lambda-execution-role"
+  name = "${local.prefix}lambda-execution-role"
 
-    assume_role_policy = jsonencode({
-        Version = "2012-10-17"
-        Statement = [
-        {
-            Effect = "Allow"
-            Principal = {
-                Service = "lambda.amazonaws.com"
-            }
-            Action = "sts:AssumeRole"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Service = "lambda.amazonaws.com"
         }
-        ]
-    })
+        Action = "sts:AssumeRole"
+      }
+    ]
+  })
 }
 
 # --------------------------------------------------
@@ -28,9 +28,9 @@ resource "aws_iam_role" "lambda_execution" {
 # --------------------------------------------------
 
 resource "aws_cloudwatch_log_group" "lambda" {
-    name = "/aws/lambda/${local.prefix}handler"
+  name = "/aws/lambda/${local.prefix}handler"
 
-    retention_in_days = var.log_retention_days
+  retention_in_days = var.log_retention_days
 }
 
 # --------------------------------------------------
@@ -38,37 +38,37 @@ resource "aws_cloudwatch_log_group" "lambda" {
 # --------------------------------------------------
 
 resource "aws_iam_role_policy" "lambda_execution" {
-    name = "${local.prefix}lambda-execution-policy"
-    role = aws_iam_role.lambda_execution.id
+  name = "${local.prefix}lambda-execution-policy"
+  role = aws_iam_role.lambda_execution.id
 
-    policy = jsonencode({
-        Version = "2012-10-17"
-        Statement = [
-        {
-            Sid = "SendContactFormEmail"
-            Effect = "Allow"
-            Action = [
-            "ses:SendEmail"
-            ]
-            Resource = "arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/*"
-
-            Condition = {
-            StringEquals = {
-                "ses:FromAddress" = var.ses_sender_email
-            }
-            }
-        },
-        {
-            Sid = "WriteLambdaLogs"
-            Effect = "Allow"
-            Action = [
-            "logs:CreateLogStream",
-            "logs:PutLogEvents"
-            ]
-            Resource = "${aws_cloudwatch_log_group.lambda.arn}:*"
-        }
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "SendContactFormEmail"
+        Effect = "Allow"
+        Action = [
+          "ses:SendEmail"
         ]
-    })
+        Resource = "arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/*"
+
+        Condition = {
+          StringEquals = {
+            "ses:FromAddress" = var.ses_sender_email
+          }
+        }
+      },
+      {
+        Sid    = "WriteLambdaLogs"
+        Effect = "Allow"
+        Action = [
+          "logs:CreateLogStream",
+          "logs:PutLogEvents"
+        ]
+        Resource = "${aws_cloudwatch_log_group.lambda.arn}:*"
+      }
+    ]
+  })
 }
 
 # --------------------------------------------------
@@ -76,29 +76,29 @@ resource "aws_iam_role_policy" "lambda_execution" {
 # --------------------------------------------------
 
 resource "aws_lambda_function" "handler" {
-    function_name = "${local.prefix}handler"
+  function_name = "${local.prefix}handler"
 
-    role = aws_iam_role.lambda_execution.arn
-    runtime = var.lambda_runtime
-    handler = "lambda_function.lambda_handler"
+  role    = aws_iam_role.lambda_execution.arn
+  runtime = var.lambda_runtime
+  handler = "lambda_function.lambda_handler"
 
-    filename = "${path.module}/lambda/lambda.zip"
-    source_code_hash = filebase64sha256("${path.module}/lambda/lambda.zip")
+  filename         = "${path.module}/lambda/lambda.zip"
+  source_code_hash = filebase64sha256("${path.module}/lambda/lambda.zip")
 
-    timeout = 10
-    memory_size = 128
+  timeout     = 10
+  memory_size = 128
 
-    environment {
-        variables = {
-        SENDER_EMAIL = var.ses_sender_email
-        RECIPIENT_EMAIL = var.ses_recipient_email
-        }
+  environment {
+    variables = {
+      SENDER_EMAIL    = var.ses_sender_email
+      RECIPIENT_EMAIL = var.ses_recipient_email
     }
+  }
 
-    depends_on = [
-        aws_iam_role_policy.lambda_execution,
-        aws_cloudwatch_log_group.lambda
-    ]
+  depends_on = [
+    aws_iam_role_policy.lambda_execution,
+    aws_cloudwatch_log_group.lambda
+  ]
 }
 
 # --------------------------------------------------
@@ -106,16 +106,16 @@ resource "aws_lambda_function" "handler" {
 # --------------------------------------------------
 
 resource "aws_apigatewayv2_api" "contact_form" {
-    name = "${local.prefix}api"
-    protocol_type = "HTTP"
-    ip_address_type = "dualstack"
+  name            = "${local.prefix}api"
+  protocol_type   = "HTTP"
+  ip_address_type = "dualstack"
 
-    cors_configuration {
-        allow_origins = [var.website_origin]
-        allow_methods = ["POST"]
-        allow_headers = ["content-type"]
-        max_age = 300
-    }
+  cors_configuration {
+    allow_origins = [var.website_origin]
+    allow_methods = ["POST"]
+    allow_headers = ["content-type"]
+    max_age       = 300
+  }
 }
 
 # --------------------------------------------------
@@ -123,13 +123,13 @@ resource "aws_apigatewayv2_api" "contact_form" {
 # --------------------------------------------------
 
 resource "aws_apigatewayv2_integration" "lambda" {
-    api_id = aws_apigatewayv2_api.contact_form.id
+  api_id = aws_apigatewayv2_api.contact_form.id
 
-    integration_type = "AWS_PROXY"
-    integration_uri = aws_lambda_function.handler.invoke_arn
-    integration_method = "POST"
+  integration_type   = "AWS_PROXY"
+  integration_uri    = aws_lambda_function.handler.invoke_arn
+  integration_method = "POST"
 
-    payload_format_version = "2.0"
+  payload_format_version = "2.0"
 }
 
 # --------------------------------------------------
@@ -137,10 +137,10 @@ resource "aws_apigatewayv2_integration" "lambda" {
 # --------------------------------------------------
 
 resource "aws_apigatewayv2_route" "contact_form" {
-    api_id = aws_apigatewayv2_api.contact_form.id
+  api_id = aws_apigatewayv2_api.contact_form.id
 
-    route_key = "POST /contact"
-    target = "integrations/${aws_apigatewayv2_integration.lambda.id}"
+  route_key = "POST /contact"
+  target    = "integrations/${aws_apigatewayv2_integration.lambda.id}"
 }
 
 # --------------------------------------------------
@@ -148,10 +148,10 @@ resource "aws_apigatewayv2_route" "contact_form" {
 # --------------------------------------------------
 
 resource "aws_apigatewayv2_stage" "default" {
-    api_id = aws_apigatewayv2_api.contact_form.id
+  api_id = aws_apigatewayv2_api.contact_form.id
 
-    name = "$default"
-    auto_deploy = true
+  name        = "$default"
+  auto_deploy = true
 }
 
 # --------------------------------------------------
@@ -159,11 +159,11 @@ resource "aws_apigatewayv2_stage" "default" {
 # --------------------------------------------------
 
 resource "aws_lambda_permission" "api_gateway" {
-    statement_id = "AllowApiGatewayInvoke"
+  statement_id = "AllowApiGatewayInvoke"
 
-    action = "lambda:InvokeFunction"
-    function_name = aws_lambda_function.handler.function_name
-    principal = "apigateway.amazonaws.com"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.handler.function_name
+  principal     = "apigateway.amazonaws.com"
 
-    source_arn = "${aws_apigatewayv2_api.contact_form.execution_arn}/*/*"
+  source_arn = "${aws_apigatewayv2_api.contact_form.execution_arn}/*/*"
 }
