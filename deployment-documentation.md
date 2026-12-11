@@ -548,15 +548,47 @@ Now let's run these tests locally before pushing them to Github and then incorpo
 
 For this part, we want to start with CI workflows first, then move on to CD which will require an execution role for Github Actions to deploy changes onto our AWS environment.
 
+I created the .github directory at the repository root and added a workflows directory under it, to add our first file - the python tests workflow.
 
+[This workflow](.github/workflows/python-ci.yml) will be triggered on push or pull requests where either a file at the lambda directory changed (the directory containing all our python files) or its own yaml file changed (meaning edits to the CI configuration itself will also be tested). It will install the dependencies we set for it - boto3 and pytest - and use compileall to verify python syntax before running our unit tests. 
 
-<img src="docs/screenshots/" />
-<img src="docs/screenshots/" />
-<img src="docs/screenshots/" />
-<img src="docs/screenshots/" />
-<img src="docs/screenshots/" />
-<img src="docs/screenshots/" />
-<img src="docs/screenshots/" />
+Next I added a [terraform workflow](.github/workflows/terraform-ci.yml) that is also triggered on push or pull requests but only when a tf file changes or when its own yaml file changes.
+This checks whether our Terraform files are formatted according to Terraform's formatting conventions. Then it also runs terraform validate to check for errors such as invalid arguments, unsupported resource attributes, and incorrect references. In order to be able to run the validate command, I had it initialize its working directory and download the AWS provider first, making sure it doesn't unnecessarily initialize a state backend and doesn't ask interactive questions.
+
+Now let's push these first 2 workflows and see how they run.
+
+<img src="docs/screenshots/push-ci-workflows.png" />
+
+Checking the Actions tab of our repository, I can see that the python-ci ran successfuly while the terraform-ci failed.
+
+<img src="docs/screenshots/workflows-first-run.png" />
+
+Inspecting the Terraform CI failure, we can see it encountered a formatting error:
+
+<img src="docs/screenshots/tf-foramtting-failure.png" />
+
+In an attempt to fix this we will run the fmt command to align formatting:
+
+<img src="docs/screenshots/format-fix.png" />
+
+Inspecting our tf files we can indeed see changes in formatting, mainly in indentation. For example:
+
+<img src="docs/screenshots/fix-indentation.png" />
+
+<img src="docs/screenshots/fix-indentation-git-diff.png" />
+
+Now let's commit and push these changes and check if the workflow runs succesfully:
+
+<img src="docs/screenshots/tf-workflow-failure2.png" />
+
+This time, the workflow fails due to something I didn't account for - our python deployment package is added to .gitignore which is why when tf calls it from Github's environment it can't find it.
+
+First, I want to add to terraform-ci the path to our python file, because the Lambda source file is an input to to the terraform deployment, it should also trigger the terraform workflow (in addition to the python workflow).
+
+Second, to prevent the terraform workflow from failing due to not finding the lambda.zip file, I will add a step that builds the deployment package on GitHub's temporary runner using Python's built-in zipfile library, and for that we'll have to set up python in terraform-ci as well, not just in python-ci.
+
+Now we'll try to commmit and push again:
+
 <img src="docs/screenshots/" />
 <img src="docs/screenshots/" />
 <img src="docs/screenshots/" />
